@@ -1,0 +1,254 @@
+generator client {
+  provider   = "prisma-client"
+  output     = "../generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum JobSourceType {
+  GMAIL
+  RSS
+  COMPANY_CAREER
+  ATS
+}
+
+enum JobSourceStatus {
+  ACTIVE
+  PAUSED
+  ERROR
+  DISCONNECTED
+}
+
+enum JobLifecycleStatus {
+  ACTIVE
+  EXPIRED
+  CLOSED
+}
+
+enum UserJobStatus {
+  SAVED
+  SHORTLISTED
+  APPLIED
+  INTERVIEWING
+  OFFER
+  REJECTED
+  WITHDRAWN
+}
+
+enum RemoteType {
+  ONSITE
+  HYBRID
+  REMOTE
+  UNKNOWN
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  FREELANCE
+  INTERNSHIP
+  UNKNOWN
+}
+
+enum SalaryPeriod {
+  HOURLY
+  DAILY
+  WEEKLY
+  MONTHLY
+  ANNUAL
+  PER_PROJECT
+  UNKNOWN
+}
+
+model User {
+  id            String     @id @default(uuid())
+  email         String     @unique
+  name          String?
+  status        UserStatus @default(ACTIVE)
+  deactivatedAt DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  profile    UserProfile?
+  jobSources JobSource[]
+  userJobs   UserJob[]
+
+  @@index([status])
+  @@map("users")
+}
+
+model UserProfile {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  yearsOfExperience Int?
+  headline          String?
+  summary           String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model JobSource {
+  id                      String          @id @default(uuid())
+  userId                  String
+  type                    JobSourceType
+  name                    String
+  status                  JobSourceStatus @default(ACTIVE)
+  lastSyncAt              DateTime?
+  lastSyncSuccessAt       DateTime?
+  lastSyncErrorAt         DateTime?
+  lastSyncErrorCode       String?
+  lastSyncErrorMessage    String?
+  consecutiveSyncFailures Int             @default(0)
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
+
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceRecords JobSourceRecord[]
+
+  @@unique([userId, type, name])
+  @@index([userId])
+  @@index([status])
+  @@map("job_sources")
+}
+
+model Job {
+  id                 String             @id @default(uuid())
+  canonicalKey       String             @unique
+  lifecycleStatus    JobLifecycleStatus @default(ACTIVE)
+  title              String
+  normalizedTitle    String
+  companyName        String
+  normalizedCompany  String
+  description        String
+  location           String?
+  normalizedLocation String?
+  remoteType         RemoteType         @default(UNKNOWN)
+  employmentType     EmploymentType     @default(UNKNOWN)
+  salaryMin          Decimal?           @db.Decimal(12, 2)
+  salaryMax          Decimal?           @db.Decimal(12, 2)
+  salaryCurrency     String?            @db.Char(3)
+  salaryPeriod       SalaryPeriod       @default(UNKNOWN)
+  salaryText         String?
+  applicationUrl     String?
+  postedAt           DateTime?
+  firstSeenAt        DateTime           @default(now())
+  lastSeenAt         DateTime           @default(now())
+  expiresAt          DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  userJobs      UserJob[]
+  sourceRecords JobSourceRecord[]
+
+  @@index([normalizedCompany, normalizedTitle])
+  @@index([normalizedLocation])
+  @@index([lifecycleStatus, lastSeenAt])
+  @@index([postedAt])
+  @@map("jobs")
+}
+
+model UserJob {
+  id            String        @id @default(uuid())
+  userId        String
+  jobId         String
+  status        UserJobStatus @default(SAVED)
+  matchScore    Decimal?      @db.Decimal(5, 2)
+  shortlistedAt DateTime?
+  appliedAt     DateTime?
+  rejectedAt    DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job         Job          @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  application Application?
+
+  @@unique([userId, jobId])
+  @@index([userId, status])
+  @@index([jobId])
+  @@index([status])
+  @@map("user_jobs")
+}
+
+model Application {
+  id          String            @id @default(uuid())
+  userJobId   String            @unique
+  status      ApplicationStatus @default(APPLIED)
+  appliedAt   DateTime          @default(now())
+  rejectedAt  DateTime?
+  withdrawnAt DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  userJob UserJob            @relation(fields: [userJobId], references: [id], onDelete: Cascade)
+  events  ApplicationEvent[]
+
+  @@index([status])
+  @@index([appliedAt])
+  @@map("applications")
+}
+
+enum ApplicationStatus {
+  APPLIED
+  SCREENING
+  INTERVIEWING
+  OFFER
+  REJECTED
+  WITHDRAWN
+}
+
+model ApplicationEvent {
+  id            String            @id @default(uuid())
+  applicationId String
+  status        ApplicationStatus
+  occurredAt    DateTime          @default(now())
+  notes         String?
+  metadata      Json?
+  createdAt     DateTime          @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, occurredAt])
+  @@index([status])
+  @@map("application_events")
+}
+
+model JobSourceRecord {
+  id             String    @id @default(uuid())
+  jobId          String
+  sourceId       String
+  externalId     String?
+  sourceKey      String
+  sourceUrl      String?
+  rawTitle       String?
+  rawDescription String?
+  rawPayload     Json?
+  firstSeenAt    DateTime  @default(now())
+  lastSeenAt     DateTime  @default(now())
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  job    Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  source JobSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, sourceKey])
+  @@index([jobId])
+  @@index([deletedAt])
+  @@index([lastSeenAt])
+  @@map("job_source_records")
+}
